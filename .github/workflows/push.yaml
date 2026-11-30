@@ -1,0 +1,54 @@
+name: Build and Test
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build & Test
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [22, 24]
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: ${{ matrix.node-version }}
+        registry-url: 'https://registry.npmjs.org'
+    - run: npm ci --ignore-scripts
+    - run: npm run lint:ci
+    - run: npm run typecheck
+    - run: npm run build
+    - run: npm audit --audit-level=high
+    - run: npm run test:coverage
+    - run: npm run test:consumer
+    - name: Pack the qualified publication artifact
+      if: matrix.node-version == 24
+      run: |
+        npm pack --ignore-scripts --json > publication.json
+        sha256sum bsv-identity-react-*.tgz > publication.sha256
+    - name: Retain the exact qualified package
+      if: matrix.node-version == 24
+      uses: actions/upload-artifact@v4
+      with:
+        name: identity-react-npm-${{ github.sha }}
+        path: |
+          bsv-identity-react-*.tgz
+          publication.json
+          publication.sha256
+        if-no-files-found: error
+    - name: Upload coverage to Codecov
+      uses: codecov/codecov-action@v4
+      with:
+        token: ${{ secrets.CODECOV_TOKEN }}
+        files: ./coverage/lcov.info
+        flags: unittests
+        name: codecov-umbrella
+        fail_ci_if_error: false
